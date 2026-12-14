@@ -54,6 +54,8 @@ ${SCRIPT_NAME} completion | sudo tee /usr/share/bash-completion/completions/"${S
     connect   INSTANCE_NAME [METHOD]: Connect to the EC2 instance attached to INSTANCE_NAME.
                                       METHOD: 'mssh' (EC2 Instance Connect) or 'ssm' (AWS SSM Session Manager).
                                       Overrides the preset's 'connect_method'. Default: mssh
+                                      With 'ssm', a preset user other than 'ssm-user' is switched to via
+                                      'sudo -iu USER' (AWS-StartInteractiveCommand); 'ssm-user' needs sudo
     delete  [INSTANCE_NAME]:          Delete the configuration preset INSTANCE_NAME
     start     INSTANCE_NAME:          Start the EC2 instance attached to INSTANCE_NAME using 'aws'
     stop      INSTANCE_NAME:          Stop the EC2 instance attached to INSTANCE_NAME using 'aws'

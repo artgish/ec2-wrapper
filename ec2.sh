@@ -6,6 +6,8 @@ SCRIPT_NAME="${0##*/}"
 CONFIG="$HOME/.config/${SCRIPT_NAME}.yaml"
 NAME_PATTERN='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 ID_PATTERN='^i-([0-9a-f]{8}|[0-9a-f]{17})$'
+USER_PATTERN='^[a-z_][a-z0-9_-]*$'
+SSM_DEFAULT_USER='ssm-user'
 INSTANCE_ARGUMENT='--instance-ids'
 
 # Filled by __load_preset
@@ -21,6 +23,8 @@ usage() {
     connect   INSTANCE_NAME [METHOD]: Connect to the EC2 instance attached to INSTANCE_NAME.
                                       METHOD: 'mssh' (EC2 Instance Connect) or 'ssm' (AWS SSM Session Manager).
                                       Overrides the preset's 'connect_method'. Default: mssh
+                                      With 'ssm', a preset user other than 'ssm-user' is switched to via
+                                      'sudo -iu USER' (AWS-StartInteractiveCommand); 'ssm-user' needs sudo
     delete  [INSTANCE_NAME]:          Delete the configuration preset INSTANCE_NAME
     start     INSTANCE_NAME:          Start the EC2 instance attached to INSTANCE_NAME using 'aws'
     stop      INSTANCE_NAME:          Stop the EC2 instance attached to INSTANCE_NAME using 'aws'
@@ -173,6 +177,14 @@ __validate_name() {
     fi
 }
 
+__validate_user() {
+    if ! [[ "${1}" =~ ${USER_PATTERN} ]]
+    then
+        __err "Invalid OS username '${1}'" "Must match '${USER_PATTERN}'"
+        exit 1
+    fi
+}
+
 __preset_exists() {
     [ "$(NAME="${1}" yq '.configs | has(env(NAME))' "${CONFIG}")" == 'true' ]
 }
@@ -306,8 +318,12 @@ add() {
     if [ "${_method}" == 'mssh' ]
     then
         read -r -p "OS username (default: 'ec2-user'): " _user
+        _user="${_user:-ec2-user}"
+    else
+        read -r -p "OS username (default: '${SSM_DEFAULT_USER}', others are switched to with 'sudo -iu'): " _user
+        _user="${_user:-${SSM_DEFAULT_USER}}"
     fi
-    _user="${_user:-ec2-user}"
+    __validate_user "${_user}"
 
     # Replace the whole preset in one write: no stale fields, no partial preset on failure
     NAME="${_name}" ID="${_id}" PROFILE="${_profile}" REGION="${_region}" I_USER="${_user}" METHOD="${_method}" \
@@ -377,12 +393,18 @@ connect() {
     _method="${2}"
     __load_preset "${1}"
     _user="$(__cfg user)"
-    _user="${_user:-ec2-user}"
     if [ -z "${_method}" ]
     then
         _method="$(__cfg connect_method)"
     fi
     _method="${_method:-mssh}"
+    if [ "${_method}" == 'mssh' ]
+    then
+        _user="${_user:-ec2-user}"
+    else
+        _user="${_user:-${SSM_DEFAULT_USER}}"
+    fi
+    __validate_user "${_user}"
 
     case "${_method}" in
         mssh)
@@ -391,7 +413,15 @@ connect() {
         ;;
         ssm)
             __require_ssm
-            aws ssm start-session --target "${_id}" --region "${_region}"
+            if [ "${_user}" == "${SSM_DEFAULT_USER}" ]
+            then
+                aws ssm start-session --target "${_id}" --region "${_region}"
+            else
+                # _user is validated against USER_PATTERN, safe to embed in JSON and the remote command
+                aws ssm start-session --target "${_id}" --region "${_region}" \
+                    --document-name AWS-StartInteractiveCommand \
+                    --parameters "{\"command\":[\"sudo -iu ${_user}\"]}"
+            fi
         ;;
         *)
             __err "Unknown connection method '${_method}'. Use 'mssh' or 'ssm'"
