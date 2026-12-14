@@ -11,6 +11,7 @@ Wrapper script on [aws cli](https://docs.aws.amazon.com/cli/latest/userguide/get
 - Per connection method, checked only when `connect` uses it:
   - `mssh`: [mssh (ec2instanceconnectcli)](https://pypi.org/project/ec2instanceconnectcli/)
   - `ssm`: [session-manager-plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
+- [fzf](https://github.com/junegunn/fzf) (optional): interactive AWS profile picker in `add` (type to filter, arrows to select). Without it, `add` lists profiles matching the typed prefix
 
 ## Installation
 

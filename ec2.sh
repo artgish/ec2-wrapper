@@ -48,6 +48,12 @@ usage() {
   Options:
     -h, --help:   Print this message and exit
 "
+    if ! ( command -v fzf &>/dev/null )
+    then
+        echo -e "  \033[01;33mNote:\033[00m 'fzf' is not installed. 'add' falls back to a prefix-filtered AWS profile prompt.
+        Install fzf for an interactive picker (type to filter, arrows to select): https://github.com/junegunn/fzf
+"
+    fi
 
 }
 
@@ -177,6 +183,62 @@ __validate_name() {
     fi
 }
 
+# Ask for an AWS profile and store it in the caller's _profile.
+# fzf (optional) on a terminal: type to filter (substring), arrows to move, Enter to select.
+# Without fzf: type a prefix, matching profiles are listed until one is picked.
+__select_profile() {
+    local _profiles _out _query _matches
+    _profiles=''
+    if ( command -v aws &>/dev/null )
+    then
+        _profiles="$(aws configure list-profiles 2>/dev/null)"
+    fi
+    if [ -z "${_profiles}" ] || ! [ -t 0 ]
+    then
+        read -r -p "Input AWS_PROFILE (required): " _profile
+        return
+    fi
+
+    if ( command -v fzf &>/dev/null ) && [ -t 2 ]
+    then
+        _out="$(fzf --height=40% --reverse --no-multi --exact --print-query \
+            --prompt='AWS_PROFILE> ' \
+            --header='Type to filter, arrows to move, Enter to select, Esc to cancel' <<< "${_profiles}")"
+        case "$?" in
+            0) _profile="$(sed -n 2p <<< "${_out}")" ;;
+            1) _profile="$(sed -n 1p <<< "${_out}")" ;;  # no match: use the typed text
+            *) echo "Aborted" >&2; exit 1 ;;
+        esac
+        echo "AWS_PROFILE: ${_profile}"
+        return
+    fi
+
+    while true
+    do
+        read -r -p "Input AWS_PROFILE (required, prefix lists matches): " _query
+        if [ -z "${_query}" ] || ( grep -Fx -- "${_query}" <<< "${_profiles}" &>/dev/null )
+        then
+            _profile="${_query}"
+            return
+        fi
+        mapfile -t _matches < <(awk -v p="${_query}" 'index($0, p) == 1' <<< "${_profiles}")
+        case "${#_matches[@]}" in
+            0)
+                _profile="${_query}"
+                return
+            ;;
+            1)
+                _profile="${_matches[0]}"
+                echo "AWS_PROFILE: ${_profile}"
+                return
+            ;;
+            *)
+                printf '  %s\n' "${_matches[@]}"
+            ;;
+        esac
+    done
+}
+
 __validate_user() {
     if ! [[ "${1}" =~ ${USER_PATTERN} ]]
     then
@@ -294,7 +356,7 @@ add() {
         exit 1
     fi
 
-    read -r -p "Input AWS_PROFILE (required): " _profile
+    __select_profile
     if [ -z "${_profile}" ]
     then
         __err "AWS_PROFILE is not passed"
